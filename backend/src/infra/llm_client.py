@@ -181,6 +181,7 @@ def _parse_context_overflow(status_code: int, body: str) -> LLMContextOverflowEr
     if (
         "exceed_context_size_error" not in body
         and "exceeds the available context size" not in body
+        and "the prompt is longer than the context length currently available" not in body
     ):
         return None
     prompt_tokens = ctx_size = None

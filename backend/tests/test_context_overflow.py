@@ -59,6 +59,18 @@ def test_parse_overflow_message_only():
     assert err.ctx_size == 8192
 
 
+def test_parse_overflow_without_token_counts():
+    body = (
+        '{"error":"the prompt is longer than the context length currently available to '
+        'the model; shorten the prompt, adjust the context length in settings, or use '
+        'a model with a longer context length"}'
+    )
+    err = _parse_context_overflow(400, body)
+    assert isinstance(err, LLMContextOverflowError)
+    assert err.prompt_tokens is None
+    assert err.ctx_size is None
+
+
 def test_parse_overflow_ignores_other_errors():
     assert _parse_context_overflow(500, _OLLAMA_OVERFLOW_BODY) is None
     assert _parse_context_overflow(400, '{"error":"model not found"}') is None
