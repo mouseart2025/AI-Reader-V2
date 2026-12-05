@@ -8,6 +8,7 @@ import { useLlmInfoStore } from "@/stores/llmInfoStore"
 import { useThemeStore } from "@/stores/themeStore"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { OllamaContextSetting } from "@/components/settings/OllamaContextSetting"
 import { EmbeddingConfigCard } from "@/components/settings/EmbeddingConfigCard"
 import { isTauri } from "@/api/sidecarBridge"
 
@@ -73,6 +74,7 @@ export default function SettingsPage() {
       const mode = data.settings.llm_provider === "openai" ? "openai" : "ollama"
       setViewTab(mode)
       setSelectedOllamaModel(data.settings.ollama_model)
+      setOllamaContextLimit(data.settings.ollama_context_limit ?? null)
     }).catch(() => {})
 
     fetchBudget().then((data) => {
@@ -141,6 +143,7 @@ export default function SettingsPage() {
   const [modeSwitching, setModeSwitching] = useState(false)
   const [restoring, setRestoring] = useState(false)
   const [selectedOllamaModel, setSelectedOllamaModel] = useState("")
+  const [ollamaContextLimit, setOllamaContextLimit] = useState<number | null | undefined>(undefined)
   // Switch confirmation dialog
   const [showSwitchDialog, setShowSwitchDialog] = useState(false)
   const [runningTaskCount, setRunningTaskCount] = useState(0)
@@ -339,6 +342,7 @@ export default function SettingsPage() {
       if (res.success) {
         setViewTab("ollama")
         setSelectedOllamaModel("qwen3:8b")
+        setOllamaContextLimit(null)
         refreshEnv()
       }
     } catch { /* ignore */ }
@@ -662,6 +666,14 @@ export default function SettingsPage() {
                           })}
                         </select>
                       </div>
+                    )}
+
+                    {ollamaContextLimit !== undefined && (
+                      <OllamaContextSetting
+                        key={`${selectedOllamaModel}-${restoring}-${envCheck?.llm_provider}`}
+                        limit={ollamaContextLimit}
+                        onSave={setOllamaContextLimit}
+                      />
                     )}
 
                     <div className="flex items-center justify-between">

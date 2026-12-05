@@ -11,10 +11,9 @@ import time
 import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src.infra.config import (
-    CONTEXT_WINDOW_SIZE,
     OLLAMA_BASE_URL,
     get_model_name,
 )
@@ -129,6 +128,10 @@ class SetDefaultModelRequest(BaseModel):
     model: str
 
 
+class OllamaContextRequest(BaseModel):
+    limit: int | None = Field(..., gt=0, le=2**31 - 1, strict=True)
+
+
 class CloudConfigRequest(BaseModel):
     provider: str
     base_url: str
@@ -162,6 +165,7 @@ async def get_settings():
             "llm_model": get_model_name(),
             "ollama_base_url": OLLAMA_BASE_URL,
             "ollama_model": config.OLLAMA_MODEL,
+            "ollama_context_limit": config.OLLAMA_CONTEXT_LIMIT,
             "required_model": REQUIRED_MODEL,  # backwards compat
             "recommended_model": REQUIRED_MODEL,
             "context_window": config.CONTEXT_WINDOW_SIZE,
@@ -342,6 +346,32 @@ async def pull_ollama_model(req: PullModelRequest):
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.put("/ollama/context-window")
+async def set_ollama_context_window(req: OllamaContextRequest):
+    from src.db.sqlite_db import get_connection
+    from src.infra import config
+    from src.infra.context_budget import detect_and_update_context_window
+
+    conn = await get_connection()
+    try:
+        if req.limit is None:
+            await conn.execute("DELETE FROM app_settings WHERE key='ollama_context_limit'")
+        else:
+            await conn.execute(
+                """INSERT INTO app_settings (key, value, updated_at)
+                   VALUES ('ollama_context_limit', ?, datetime('now'))
+                   ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at""",
+                (str(req.limit),),
+            )
+        await conn.commit()
+        config.OLLAMA_CONTEXT_LIMIT = req.limit
+    finally:
+        await conn.close()
+
+    effective = await detect_and_update_context_window() if config.LLM_PROVIDER == "ollama" else None
+    return {"limit": config.OLLAMA_CONTEXT_LIMIT, "effective": effective}
 
 
 @router.post("/ollama/default-model")
@@ -749,6 +779,7 @@ async def get_running_tasks():
 async def restore_defaults():
     """Restore LLM config to defaults: local Ollama + qwen3:8b."""
     from src.db.sqlite_db import get_connection
+    from src.infra import config
     from src.infra.config import switch_to_ollama, update_max_tokens
 
     # Clear persisted LLM settings
@@ -756,12 +787,13 @@ async def restore_defaults():
     try:
         await conn.execute(
             "DELETE FROM app_settings WHERE key IN "
-            "('llm_mode', 'ollama_default_model', 'llm_max_tokens')",
+            "('llm_mode', 'ollama_default_model', 'llm_max_tokens', 'ollama_context_limit')",
         )
         await conn.commit()
     finally:
         await conn.close()
 
+    config.OLLAMA_CONTEXT_LIMIT = None
     switch_to_ollama("qwen3:8b")
     update_max_tokens(8192)
 
@@ -1086,7 +1118,7 @@ async def run_model_benchmark():
                     quality_score, quality_detail)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
-                    model, provider, CONTEXT_WINDOW_SIZE, elapsed_ms,
+                    model, provider, budget.context_window, elapsed_ms,
                     usage.prompt_tokens, output_tokens, tokens_per_second,
                     estimated_chapter_s, _ESTIMATED_CHAPTER_CHARS,
                     quality["overall_score"],
@@ -1102,7 +1134,7 @@ async def run_model_benchmark():
     return {
         "model": model,
         "provider": provider,
-        "context_window": CONTEXT_WINDOW_SIZE,
+        "context_window": budget.context_window,
         "benchmark": {
             "elapsed_ms": elapsed_ms,
             "input_tokens": usage.prompt_tokens,

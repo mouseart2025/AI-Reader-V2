@@ -336,11 +336,19 @@ export function fetchSettings(): Promise<{
     llm_provider: string
     llm_model: string
     ollama_base_url: string
+    ollama_context_limit: number | null
     ollama_model: string
     required_model: string
   }
 }> {
   return apiFetch("/settings")
+}
+
+export function saveOllamaContextWindow(limit: number | null): Promise<{ limit: number | null; effective: number | null }> {
+  return apiFetch("/settings/ollama/context-window", {
+    method: "PUT",
+    body: JSON.stringify({ limit }),
+  })
 }
 
 export function switchLlmMode(

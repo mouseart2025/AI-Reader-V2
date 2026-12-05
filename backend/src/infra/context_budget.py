@@ -70,7 +70,7 @@ class TokenBudget:
     hierarchy_timeout: int
 
 
-def compute_budget(context_window: int) -> TokenBudget:
+def compute_budget(context_window: int, *, manual_ollama_window: bool = False) -> TokenBudget:
     """Pure function: compute all budget parameters from context_window."""
     ctx = context_window
 
@@ -80,7 +80,7 @@ def compute_budget(context_window: int) -> TokenBudget:
         max_chapter_len=_scale(ctx, 8000, 50000),
         retry_len=_scale(ctx, 6000, 30000),
         segment_enabled=ctx >= 32768,
-        extraction_num_ctx=min(ctx, _scale(ctx, 16384, 32768)),
+        extraction_num_ctx=ctx if manual_ollama_window else min(ctx, _scale(ctx, 16384, 32768)),
         # context_summary_builder
         context_max_chars=_scale(ctx, 6000, 18000),
         char_limit=_scale(ctx, 30, 60),
@@ -103,7 +103,10 @@ def get_budget() -> TokenBudget:
     """Read config.CONTEXT_WINDOW_SIZE and return current budget."""
     from src.infra import config
 
-    return compute_budget(config.CONTEXT_WINDOW_SIZE)
+    return compute_budget(
+        config.CONTEXT_WINDOW_SIZE,
+        manual_ollama_window=config.LLM_PROVIDER == "ollama" and config.OLLAMA_CONTEXT_LIMIT is not None,
+    )
 
 
 async def detect_context_window_ollama(base_url: str, model: str) -> int | None:
@@ -149,13 +152,13 @@ async def detect_and_update_context_window() -> int:
 
     Detection order:
     1. Cloud mode -> 131072 (128K default)
-    2. Ollama -> POST /api/show, capped at _OLLAMA_CTX_CAP
+    2. Ollama -> POST /api/show, capped at the selected limit (16K by default)
     3. Failure -> 8192 (conservative fallback)
 
     Ollama models (e.g. qwen3:4b) may report very large theoretical context
     windows (262K) that are impractical for local inference.  Allocating a
     huge KV cache dramatically slows generation and causes timeouts.  We cap
-    the detected value to _OLLAMA_CTX_CAP so that budget parameters stay
+    the detected value to the selected limit so that budget parameters stay
     practical for local hardware.
     """
     from src.infra import config
@@ -184,12 +187,14 @@ async def detect_and_update_context_window() -> int:
             f", declared {declared}" if declared else "",
         )
     else:
-        raw_ctx = await detect_context_window_ollama(
-            config.OLLAMA_BASE_URL, config.OLLAMA_MODEL,
-        )
+        model = config.OLLAMA_MODEL
+        raw_ctx = await detect_context_window_ollama(config.OLLAMA_BASE_URL, model)
+        if config.LLM_PROVIDER != "ollama" or model != config.OLLAMA_MODEL:
+            return config.CONTEXT_WINDOW_SIZE
+        limit = config.OLLAMA_CONTEXT_LIMIT or _OLLAMA_CTX_CAP
         if raw_ctx is not None:
-            ctx = min(raw_ctx, _OLLAMA_CTX_CAP)
-            if raw_ctx > _OLLAMA_CTX_CAP:
+            ctx = min(raw_ctx, limit)
+            if raw_ctx > limit:
                 logger.info(
                     "Context window for %s: reported %d, capped to %d for local inference",
                     config.OLLAMA_MODEL, raw_ctx, ctx,
@@ -200,7 +205,7 @@ async def detect_and_update_context_window() -> int:
                     ctx, config.OLLAMA_MODEL,
                 )
         else:
-            ctx = 8192
+            ctx = min(8192, limit)
             logger.warning(
                 "Context window detection failed for %s, using fallback %d",
                 config.OLLAMA_MODEL, ctx,
