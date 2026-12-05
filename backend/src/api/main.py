@@ -46,7 +46,7 @@ async def _restore_persisted_settings() -> None:
         conn = await get_connection()
         try:
             settings: dict[str, str] = {}
-            for key in ("llm_mode", "ollama_default_model", "llm_max_tokens",
+            for key in ("llm_mode", "ollama_default_model", "llm_max_tokens", "ollama_context_limit",
                          "cloud_base_url", "cloud_model",
                          "embedding_provider", "embedding_base_url",
                          "embedding_cloud_model", "embedding_dimensions"):
@@ -63,6 +63,12 @@ async def _restore_persisted_settings() -> None:
             return
 
         from src.infra import config
+
+        context_limit = settings.pop("ollama_context_limit", None)
+        if context_limit is not None:
+            config.OLLAMA_CONTEXT_LIMIT = int(context_limit)
+            if not settings:
+                return  # A window preference alone does not select a provider or model.
 
         if settings.get("llm_max_tokens"):
             config.update_max_tokens(int(settings["llm_max_tokens"]))

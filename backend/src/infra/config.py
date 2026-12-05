@@ -115,6 +115,7 @@ ER_MAX_CLUSTER_SIZE: int = int(os.environ.get("ER_MAX_CLUSTER_SIZE", "12"))
 
 # Context window size (tokens). Auto-detected at startup; 8192 = conservative default.
 CONTEXT_WINDOW_SIZE: int = 8192
+OLLAMA_CONTEXT_LIMIT: int | None = None
 
 
 def get_scene_merge_enabled() -> bool:

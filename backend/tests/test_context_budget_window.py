@@ -75,3 +75,50 @@ async def test_small_declared_window_lowers_the_budget(monkeypatch):
     assert ctx == 32768
     assert config.CONTEXT_WINDOW_SIZE == 32768
     assert context_budget.compute_budget(ctx).max_chapter_len < 50000
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("limit", "reported", "expected"), [
+    (None, 262144, 16384), (32768, 262144, 32768),
+    (70000, 262144, 70000), (65536, 40960, 40960),
+    (4096, None, 4096), (32768, None, 8192),
+])
+async def test_ollama_chapter_window(monkeypatch, limit, reported, expected):
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(config, "LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(config, "OLLAMA_CONTEXT_LIMIT", limit)
+    monkeypatch.setattr(context_budget, "detect_context_window_ollama", AsyncMock(return_value=reported))
+    assert await context_budget.detect_and_update_context_window() == expected
+    assert context_budget.get_budget().extraction_num_ctx == expected
+
+
+@pytest.mark.asyncio
+async def test_save_ollama_window_for_chapter_requests(api_client, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from src.api.main import _restore_persisted_settings
+    from src.extraction.chapter_fact_extractor import ChapterFactExtractor
+    from src.infra.llm_client import LlmUsage
+
+    client, _ = api_client
+    monkeypatch.setattr(config, "LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(config, "OLLAMA_CONTEXT_LIMIT", None)
+    monkeypatch.setattr(config, "OLLAMA_MODEL", "qwen3.8:27b")
+    monkeypatch.setattr(context_budget, "detect_context_window_ollama", AsyncMock(return_value=131072))
+    endpoint = "/api/settings/ollama/context-window"
+
+    assert (await client.put(endpoint, json={"limit": -1})).status_code == 422
+    saved = await client.put(endpoint, json={"limit": 32768})
+    assert saved.json() == {"limit": 32768, "effective": 32768}
+    monkeypatch.setattr(config, "OLLAMA_CONTEXT_LIMIT", None)
+    await _restore_persisted_settings()
+    assert config.OLLAMA_MODEL == "qwen3.8:27b"
+    assert (await client.get("/api/settings")).json()["settings"]["ollama_context_limit"] == 32768
+
+    llm = AsyncMock()
+    llm.generate.return_value = ({}, LlmUsage(1, 1, 2))
+    await ChapterFactExtractor(llm=llm)._extract_single("系统", "test", 1, "正文")
+    assert llm.generate.await_args.kwargs["num_ctx"] == 32768
+
+    assert (await client.put(endpoint, json={"limit": None})).json() == {"limit": None, "effective": 16384}
