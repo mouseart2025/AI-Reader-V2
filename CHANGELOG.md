@@ -7,7 +7,9 @@
 
 ## Unreleased
 
-（暂无）
+- **修复新版 Ollama 的上下文溢出文案未被识别（issue #33，由 xiaobaozi233 报告并提供修复）** — 新版 Ollama 对超长 prompt 返回 HTTP 400 + 纯文本 `the prompt is longer than the context length currently available to the model; …`，**不带任何 token 计数**；`_parse_context_overflow()` 此前只匹配 `exceed_context_size_error` 与 `exceeds the available context size`，该错误落到通用 `LLMError`，章节走不到既有的「分段抽取再合并」路径，界面只显示 `Extraction failed for chapter N after 2 attempts`。现补上该文案分支（`backend/src/infra/llm_client.py`），并新增回归用例 `test_parse_overflow_without_token_counts`；已做**阴性对照**：回滚修复后该用例立即变红（11 passed → 1 failed / 10 passed）。
+  - **未纳入**：同一 issue 提出的「手动设置 Ollama 上下文窗口」（`compute_budget()` 的 `extraction_num_ctx` 上限、`detect_and_update_context_window()` 的取值来源、`config.OLLAMA_CONTEXT_LIMIT` 三个改动点）。该改动会取消 `min(ctx, _scale(ctx, 16384, 32768))` 这个**有意设置的上限**（原注释：*Allocating a huge KV cache dramatically slows generation and causes timeouts*），风险面与一行正则不同，需单独评审与单独回归。
+  - **仍未解决**：报告者观察到的「Ollama 服务端静默截断」（`truncating input prompt: limit=8194 prompt=18256`）—— 超长输入有时被服务端截断后照常生成，界面无从判断章节是否分析完整。这需要**发送前**按窗口预估分段（而非依赖服务端报错），属独立改动，尚未排期。
 
 ## 版本记录
 

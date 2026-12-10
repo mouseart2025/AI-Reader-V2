@@ -181,6 +181,14 @@ def _parse_context_overflow(status_code: int, body: str) -> LLMContextOverflowEr
     if (
         "exceed_context_size_error" not in body
         and "exceeds the available context size" not in body
+        # Newer Ollama builds answer an oversized prompt with a plain-text
+        # sentence and no token counts at all (#33, reported by xiaobaozi233):
+        #   "the prompt is longer than the context length currently available
+        #    to the model; shorten the prompt, adjust the context length in
+        #    settings, or use a model with a longer context length"
+        # Without this branch the error fell through as a generic LLMError and
+        # the chapter never reached the segment-and-merge path.
+        and "the prompt is longer than the context length currently available" not in body
     ):
         return None
     prompt_tokens = ctx_size = None
