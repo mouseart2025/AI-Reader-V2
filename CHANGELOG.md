@@ -11,6 +11,8 @@
   - **未纳入**：同一 issue 提出的「手动设置 Ollama 上下文窗口」（`compute_budget()` 的 `extraction_num_ctx` 上限、`detect_and_update_context_window()` 的取值来源、`config.OLLAMA_CONTEXT_LIMIT` 三个改动点）。该改动会取消 `min(ctx, _scale(ctx, 16384, 32768))` 这个**有意设置的上限**（原注释：*Allocating a huge KV cache dramatically slows generation and causes timeouts*），风险面与一行正则不同，需单独评审与单独回归。
   - **仍未解决**：报告者观察到的「Ollama 服务端静默截断」（`truncating input prompt: limit=8194 prompt=18256`）—— 超长输入有时被服务端截断后照常生成，界面无从判断章节是否分析完整。这需要**发送前**按窗口预估分段（而非依赖服务端报错），属独立改动，尚未排期。
 
+- **新增 `LLM_CLOUD_TIMEOUT` 环境变量：性能测试的云端超时可调（issue #37 后续）** — `POST /api/settings/model-benchmark` 走云端时的超时此前**硬编码 120 秒**，是全项目最紧的一条云端超时（benchmark 用完整 extraction schema + few-shot 示例 + 一整章正文，是单次请求体量最大的一条），最容易撞上中转站网关上限。现改为读 `LLM_CLOUD_TIMEOUT`（`backend/src/infra/config.py`）：默认 120，**非法值回落默认而不是抛异常**（桌面端 sidecar 起不来比超时偏紧严重得多），并裁剪到 `[30, 3600]`。新增 `backend/tests/test_cloud_timeout_config.py`（10 条，其中 `test_benchmark_reads_the_configured_value` 用 `inspect.getsource` 钉死 benchmark 真的读这个值而非继续写死 120），已做**阴性对照**：回滚两处生产改动后 10 条全部变红。**不影响真实拆书路径** —— recall/预扫描 600s、vote/场景/梗概 300s、世界结构分层 180–500s、问答 180s、`knowledge_prior` 120s，各自按任务调优过，本次一律未动；本地 Ollama 路径仍为 600s。1849 backend tests / ruff 0 告警通过。
+
 ## 版本记录
 
 | 版本 | 日期 | 主要更新 |

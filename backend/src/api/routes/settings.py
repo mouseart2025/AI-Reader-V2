@@ -1043,8 +1043,11 @@ async def run_model_benchmark():
 
     max_out = _cfg.LLM_MAX_TOKENS if is_cloud else 8192
     # v0.71.7: bump Ollama timeout 300→600 给冷启动大模型(Gemma 4B/7B)留够时间
-    # cloud path 120 仍受 OpenAICompatibleClient localhost 检测自动拔到 600
-    timeout = 120 if is_cloud else 600
+    # cloud path 仍受 OpenAICompatibleClient localhost 检测自动拔到 600
+    # 云端默认 120，可用 LLM_CLOUD_TIMEOUT 调大（issue #37：benchmark 是单次
+    # 请求体量最大的一条，120s 容易撞上中转站网关上限）。真实拆书路径的超时
+    # 是各自硬编码的 300-600s，不受此项影响。
+    timeout = _cfg.LLM_CLOUD_TIMEOUT if is_cloud else 600
 
     start = time.time()
     try:

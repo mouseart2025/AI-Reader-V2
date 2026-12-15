@@ -33,6 +33,20 @@ LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "")
 LLM_MODEL = os.environ.get("LLM_MODEL", "")
 LLM_MAX_TOKENS = int(os.environ.get("LLM_MAX_TOKENS", "16384"))
 
+# 性能测试（settings.py 的 /model-benchmark）走云端时的超时秒数。
+# 默认 120 —— 这是全项目最紧的一条云端超时：benchmark 用完整 extraction
+# schema + few-shot 示例 + 一整章正文，是单次请求体量最大的一条，最容易撞上
+# 中转站网关的上限（issue #37）。
+# 注意：真实拆书路径不受它影响 —— recall/预扫描是 600s、vote/场景/梗概是
+# 300s、世界结构分层是 180-500s、问答 180s，各自按任务调优过，不要动。
+# 非法值回落默认而不是抛异常：桌面端 sidecar 起不来比超时偏紧严重得多。
+try:
+    LLM_CLOUD_TIMEOUT = int(os.environ.get("LLM_CLOUD_TIMEOUT", "") or 120)
+except ValueError:
+    LLM_CLOUD_TIMEOUT = 120
+# 裁剪到 [30, 3600]：过小会让正常请求全部超时，过大只是让失败来得更晚。
+LLM_CLOUD_TIMEOUT = min(max(LLM_CLOUD_TIMEOUT, 30), 3600)
+
 # API protocol format for cloud providers: "openai" (default) | "anthropic"
 # Separate from LLM_PROVIDER so users can use Anthropic-compatible proxies
 LLM_PROVIDER_FORMAT: str = "openai"
